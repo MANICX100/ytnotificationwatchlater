@@ -1,0 +1,14 @@
+# Build artifacts & release binaries (published via GitHub Releases)
+dist/
+
+# Signing keys (never commit private keys)
+*.pem
+*.key
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.vscode/
+.idea/

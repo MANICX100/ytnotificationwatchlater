@@ -1,0 +1,73 @@
+/* YouTube Notification Watch Later — minimal, containment-isolated native styles */
+
+.yt-nwl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 36px;
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  margin: 2px 0 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--yt-spec-icon-inactive, #606060);
+  cursor: pointer;
+  outline: none;
+  contain: layout style paint;
+  transition: background-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.yt-nwl-btn[hidden] {
+  display: none;
+}
+
+.yt-nwl-btn:hover {
+  background-color: var(--yt-spec-10-percent-layer, rgba(128, 128, 128, 0.15));
+  color: var(--yt-spec-text-primary, currentColor);
+}
+
+.yt-nwl-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--yt-spec-call-to-action, #3ea6ff);
+}
+
+.yt-nwl-btn:active {
+  transform: scale(0.92);
+}
+
+.yt-nwl-btn[data-added="1"] {
+  color: var(--yt-spec-call-to-action, #3ea6ff);
+}
+
+.yt-nwl-ico {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+  pointer-events: none;
+}
+
+.yt-nwl-ico-added,
+.yt-nwl-btn[data-added="1"] .yt-nwl-ico-add {
+  display: none;
+}
+
+.yt-nwl-btn[data-added="1"] .yt-nwl-ico-added {
+  display: block;
+}
+
+/* Slightly tighten thumbnail right margin when button is present to preserve text width */
+ytd-notification-renderer:has(> .yt-nwl-btn:not([hidden])) .thumbnail-container.ytd-notification-renderer,
+ytd-comment-notification-renderer:has(> .yt-nwl-btn:not([hidden])) .thumbnail-container.ytd-comment-notification-renderer {
+  margin-right: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yt-nwl-btn {
+    transition: none;
+  }
+  .yt-nwl-btn:active {
+    transform: none;
+  }
+}
