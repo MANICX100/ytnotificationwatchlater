@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "YouTube Notification Watch Later",
   "short_name": "YT Notify WL",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Add YouTube videos to Watch Later in one click directly from the notification menu. Zero background overhead.",
   "homepage_url": "https://github.com/MANICX100/ytnotificationwatchlater",
   "minimum_chrome_version": "111",

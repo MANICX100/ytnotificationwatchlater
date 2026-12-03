@@ -53,6 +53,19 @@ function createMockEnv() {
       this.title = '';
       this.className = '';
       this.data = null;
+      this.classList = {
+        add: (...cls) => {
+          const set = new Set(this.className.split(/\s+/).filter(Boolean));
+          for (const c of cls) set.add(c);
+          this.className = Array.from(set).join(' ');
+        },
+        remove: (...cls) => {
+          const set = new Set(this.className.split(/\s+/).filter(Boolean));
+          for (const c of cls) set.delete(c);
+          this.className = Array.from(set).join(' ');
+        },
+        contains: (c) => this.className.split(/\s+/).includes(c),
+      };
     }
 
     get parentElement() {
@@ -77,6 +90,15 @@ function createMockEnv() {
       let cur = this;
       while (cur) {
         if (cur === doc) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
         cur = cur.parentNode;
       }
       return false;
@@ -315,7 +337,12 @@ function createMockEnv() {
     }
   }
 
-  function createNotification(href, tag = 'ytd-notification-renderer', polymerData = null) {
+  function createNotification(
+    href,
+    tag = 'ytd-notification-renderer',
+    polymerData = null,
+    wrappedMenu = false
+  ) {
     const el = doc.createElement(tag);
     el.data = polymerData;
     if (href !== null) {
@@ -324,7 +351,17 @@ function createMockEnv() {
       el.appendChild(a);
     }
     const menu = doc.createElement('ytd-menu-renderer');
-    el.appendChild(menu);
+    const ellipsisBtn = doc.createElement('yt-icon-button');
+    ellipsisBtn.setAttribute('id', 'button');
+    menu.appendChild(ellipsisBtn);
+    if (wrappedMenu) {
+      const wrap = doc.createElement('div');
+      wrap.setAttribute('id', 'menu');
+      wrap.appendChild(menu);
+      el.appendChild(wrap);
+    } else {
+      el.appendChild(menu);
+    }
     return el;
   }
 
@@ -450,7 +487,7 @@ describe('Lazy observer lifecycle & Watch Later interaction', () => {
     ctrl.destroy();
   });
 
-  test('injects buttons, dispatches add/remove yt-action, handles Polymer recycling, and disconnects on close', () => {
+  test('stacks button inside ytd-menu-renderer (direct & wrapped #menu), dispatches add/remove yt-action, handles Polymer recycling, and disconnects on close', () => {
     const env = createMockEnv();
     const dispatched = [];
     env.app.addEventListener('yt-action', (ev) => dispatched.push(ev.detail));
@@ -463,7 +500,12 @@ describe('Lazy observer lifecycle & Watch Later interaction', () => {
 
     env.dropdown.removeAttribute('aria-hidden');
     const nVideo = env.createNotification('/watch?v=VideoOne123');
-    const nShort = env.createNotification('/shorts/ShortTwo456');
+    const nWrapped = env.createNotification(
+      '/shorts/ShortTwo456',
+      'ytd-notification-renderer',
+      null,
+      true
+    );
     const nComment = env.createNotification(
       '/watch?v=VideoOne123&lc=UgzComment',
       'ytd-comment-notification-renderer'
@@ -471,7 +513,7 @@ describe('Lazy observer lifecycle & Watch Later interaction', () => {
     const nCommunity = env.createNotification('/post/UgkxNoVideoHere');
 
     env.sections.appendChild(nVideo);
-    env.sections.appendChild(nShort);
+    env.sections.appendChild(nWrapped);
     env.sections.appendChild(nComment);
     env.sections.appendChild(nCommunity);
     env.flushRaf();
@@ -479,20 +521,29 @@ describe('Lazy observer lifecycle & Watch Later interaction', () => {
     // Observer should have narrowed from popup container down to multi-page menu
     expect(ctrl.getObservedTarget()).toBe(env.multiPageMenu);
 
-    // Video, Short, and Comment-on-Video get buttons right before ytd-menu-renderer
     const btnVideo = nVideo.querySelector('.yt-nwl-btn');
-    const btnShort = nShort.querySelector('.yt-nwl-btn');
+    const btnWrapped = nWrapped.querySelector('.yt-nwl-btn');
     const btnComment = nComment.querySelector('.yt-nwl-btn');
     const btnCommunity = nCommunity.querySelector('.yt-nwl-btn');
 
     expect(btnVideo).not.toBeNull();
-    expect(btnShort).not.toBeNull();
+    expect(btnWrapped).not.toBeNull();
     expect(btnComment).not.toBeNull();
     expect(btnCommunity).toBeNull();
 
-    // Inserted immediately before ytd-menu-renderer
-    expect(nVideo.children[1]).toBe(btnVideo);
-    expect(nVideo.children[2].tagName).toBe('YTD-MENU-RENDERER');
+    // Stacked inside ytd-menu-renderer right after the 3-dot ellipsis button
+    const videoMenu = nVideo.querySelector('ytd-menu-renderer');
+    expect(btnVideo.parentElement).toBe(videoMenu);
+    expect(videoMenu.children[0].tagName).toBe('YT-ICON-BUTTON');
+    expect(videoMenu.children[1]).toBe(btnVideo);
+    expect(videoMenu.classList.contains('yt-nwl-menu')).toBe(true);
+    expect(nVideo.classList.contains('yt-nwl-row')).toBe(true);
+
+    // Wrapped #menu container also receives helper class
+    const wrappedMenu = nWrapped.querySelector('ytd-menu-renderer');
+    expect(btnWrapped.parentElement).toBe(wrappedMenu);
+    expect(wrappedMenu.classList.contains('yt-nwl-menu')).toBe(true);
+    expect(wrappedMenu.parentElement.classList.contains('yt-nwl-menu-wrap')).toBe(true);
 
     // Click Watch Later button -> dispatches ACTION_ADD_VIDEO & syncs duplicate video row
     const clickEv = new env.MockEvent('click', { bubbles: true });
@@ -518,9 +569,9 @@ describe('Lazy observer lifecycle & Watch Later interaction', () => {
     expect(btnVideo.dataset.added).toBeUndefined();
     expect(btnComment.dataset.added).toBeUndefined();
 
-    // Polymer recycling: href changes on nShort without recreating element
-    nShort.firstElementChild.setAttribute('href', '/watch?v=Recycled999');
-    btnShort.dispatchEvent(new env.MockEvent('click', { bubbles: true }));
+    // Polymer recycling on wrapped #menu notification: href changes without recreating element
+    nWrapped.firstElementChild.setAttribute('href', '/watch?v=Recycled999');
+    btnWrapped.dispatchEvent(new env.MockEvent('click', { bubbles: true }));
     expect(dispatched[2].args[1].playlistEditEndpoint.actions[0]).toEqual({
       action: 'ACTION_ADD_VIDEO',
       addedVideoId: 'Recycled999',
@@ -549,18 +600,25 @@ describe('Lazy observer lifecycle & Watch Later interaction', () => {
 });
 
 describe('Security & performance guarantees', () => {
-  test('never uses innerHTML / outerHTML / insertAdjacentHTML / setInterval in executable code', () => {
-    const raw = readFileSync(
+  test('never uses innerHTML / outerHTML / insertAdjacentHTML / setInterval or CSS :has() in executable code', () => {
+    const rawJs = readFileSync(
       resolve(import.meta.dir, '../src/content.js'),
       'utf8'
     );
-    const codeOnly = raw
+    const codeOnly = rawJs
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\/\/.*$/gm, '');
     expect(codeOnly).not.toContain('innerHTML');
     expect(codeOnly).not.toContain('outerHTML');
     expect(codeOnly).not.toContain('insertAdjacentHTML');
     expect(codeOnly).not.toContain('setInterval');
+
+    const rawCss = readFileSync(
+      resolve(import.meta.dir, '../src/content.css'),
+      'utf8'
+    );
+    const cssOnly = rawCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(cssOnly).not.toContain(':has(');
   });
 
   test('parses 100,000 URLs and enhances 500 notifications well under budget', () => {

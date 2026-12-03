@@ -5,6 +5,9 @@
     'ytd-notification-renderer,ytd-comment-notification-renderer';
   const BELL_SELECTOR = 'ytd-notification-topbar-button-renderer';
   const BTN_CLASS = 'yt-nwl-btn';
+  const ROW_CLASS = 'yt-nwl-row';
+  const MENU_CLASS = 'yt-nwl-menu';
+  const MENU_WRAP_CLASS = 'yt-nwl-menu-wrap';
   const LABEL_ADD = 'Add to Watch later';
   const LABEL_REMOVE = 'Remove from Watch later';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -270,6 +273,32 @@
     }
 
     /**
+     * Applies or removes lightweight layout helper classes so the Watch Later
+     * button stacks cleanly beneath the 3-dot overflow button with zero :has().
+     * @param {Element} node
+     * @param {Element} btn
+     * @param {boolean} active
+     */
+    function setLayoutClasses(node, btn, active) {
+      const parent = btn.parentElement;
+      if (active) {
+        node.classList.add(ROW_CLASS);
+        if (parent && parent.tagName === 'YTD-MENU-RENDERER') {
+          parent.classList.add(MENU_CLASS);
+          const wrap = parent.parentElement;
+          if (wrap && wrap !== node) wrap.classList.add(MENU_WRAP_CLASS);
+        }
+      } else {
+        node.classList.remove(ROW_CLASS);
+        if (parent && parent.tagName === 'YTD-MENU-RENDERER') {
+          parent.classList.remove(MENU_CLASS);
+          const wrap = parent.parentElement;
+          if (wrap && wrap !== node) wrap.classList.remove(MENU_WRAP_CLASS);
+        }
+      }
+    }
+
+    /**
      * Injects or syncs the Watch Later button on a single notification node.
      * @param {Element} node
      * @param {boolean} allowRetry
@@ -279,10 +308,14 @@
 
       const videoId = extractVideoId(node);
       let btn = btnByNode.get(node);
+      const attached = Boolean(btn && btn.isConnected && node.contains(btn));
 
       if (!videoId) {
-        if (btn && btn.parentNode === node) {
-          btn.hidden = true;
+        if (attached) {
+          if (!btn.hidden) {
+            btn.hidden = true;
+            setLayoutClasses(node, btn, false);
+          }
         } else if (allowRetry) {
           retryNodes.add(node);
           scheduleRetry();
@@ -292,8 +325,11 @@
 
       const isAdded = addedVideos.has(videoId);
 
-      if (btn && btn.parentNode === node) {
-        if (btn.hidden) btn.hidden = false;
+      if (attached) {
+        if (btn.hidden) {
+          btn.hidden = false;
+          setLayoutClasses(node, btn, true);
+        }
         setButtonState(btn, isAdded);
         return;
       }
@@ -307,12 +343,13 @@
           ? last
           : node.querySelector('ytd-menu-renderer');
 
-      if (menu && menu.parentNode === node) {
-        node.insertBefore(btn, menu);
+      if (menu) {
+        menu.appendChild(btn);
       } else {
         node.appendChild(btn);
       }
 
+      setLayoutClasses(node, btn, true);
       btnByNode.set(node, btn);
     }
 
@@ -406,7 +443,7 @@
 
     /**
      * Single delegated click handler on ytd-popup-container for all injected buttons.
-     * Reads the live videoId from the parent notification row to stay immune to
+     * Reads the live videoId from the enclosing notification row to stay immune to
      * Polymer element recycling.
      * @param {MouseEvent} event
      */
@@ -423,7 +460,7 @@
         event.stopImmediatePropagation();
       }
 
-      const notification = btn.parentElement;
+      const notification = btn.closest(NOTIFICATION_SELECTOR);
       const videoId = extractVideoId(notification);
       if (!videoId) return;
 
