@@ -79,8 +79,98 @@ ytd-menu-renderer.yt-nwl-menu {
   display: block;
 }
 
+/* Playlist panel & playlist page quick-clear action bar */
+.yt-nwl-pl-actions {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.yt-nwl-pl-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 auto 0 6px;
+  contain: layout style;
+}
+
+.yt-nwl-pl-bar-page {
+  margin: 10px 0 4px 0;
+  gap: 8px;
+}
+
+.yt-nwl-pl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 14px;
+  background-color: var(--yt-spec-badge-chip-background, rgba(128, 128, 128, 0.16));
+  color: var(--yt-spec-text-primary, currentColor);
+  font-family: "Roboto", "Arial", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  contain: layout style paint;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.yt-nwl-pl-bar-page .yt-nwl-pl-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-size: 13px;
+}
+
+.yt-nwl-pl-btn:hover:not(:disabled) {
+  background-color: var(--yt-spec-button-chip-background-hover, rgba(128, 128, 128, 0.26));
+}
+
+.yt-nwl-pl-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--yt-spec-call-to-action, #3ea6ff);
+}
+
+.yt-nwl-pl-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.yt-nwl-pl-btn[data-confirm="1"] {
+  background-color: #cc0000;
+  color: #ffffff;
+}
+
+.yt-nwl-pl-btn[data-confirm="1"]:hover:not(:disabled) {
+  background-color: #e60000;
+}
+
+.yt-nwl-pl-btn[data-done="1"] {
+  background-color: var(--yt-spec-call-to-action, #3ea6ff);
+  color: #0f0f0f;
+}
+
+.yt-nwl-pl-ico {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  fill: currentColor;
+  pointer-events: none;
+}
+
+.yt-nwl-pl-bar-page .yt-nwl-pl-ico {
+  width: 16px;
+  height: 16px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .yt-nwl-btn {
+  .yt-nwl-btn,
+  .yt-nwl-pl-btn {
     transition: none;
   }
   .yt-nwl-btn:active {
