@@ -83,7 +83,7 @@ ytd-menu-renderer.yt-nwl-menu {
 .yt-nwl-pl-actions {
   flex-wrap: wrap;
   row-gap: 4px;
-  padding-bottom: 8px;
+  padding-bottom: 20px;
 }
 
 .yt-nwl-pl-bar {
@@ -96,7 +96,7 @@ ytd-menu-renderer.yt-nwl-menu {
 }
 
 .yt-nwl-pl-bar-page {
-  margin: 10px 0 8px;
+  margin: 10px 0 20px;
   gap: 8px;
 }
 
