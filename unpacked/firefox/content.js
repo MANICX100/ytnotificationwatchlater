@@ -212,25 +212,26 @@
   }
 
   /**
-   * Reads watched percentage from a rendered playlist video element (data first,
-   * then DOM progress bar fallback).
+   * The visible progress bar can advance before YouTube updates the row data.
    * @param {Element} el
    * @returns {number}
    */
   function getPercentWatchedFromElement(el) {
     if (!el) return 0;
-    const fromData = getPercentWatchedFromData(el.data);
-    if (fromData > 0) return fromData;
-
-    const bar =
-      el.querySelector('ytd-thumbnail-overlay-resume-playback-renderer #progress') ||
-      el.querySelector('.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment') ||
-      el.querySelector('.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegmentModern');
-    if (bar && bar.style && bar.style.width) {
-      const pct = parseFloat(bar.style.width);
-      if (pct === pct && pct > 0) return pct;
+    let pct = getPercentWatchedFromData(el.data);
+    if (pct >= 100) return pct;
+    const bars = el.querySelectorAll(
+      'ytd-thumbnail-overlay-resume-playback-renderer #progress,' +
+      '.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment,' +
+      '.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegmentModern'
+    );
+    for (const bar of bars) {
+      const width = bar.style.width;
+      if (!width || !width.endsWith('%')) continue;
+      const value = parseFloat(width);
+      if (value > pct && value <= 100) pct = value;
     }
-    return 0;
+    return pct;
   }
 
   /**
@@ -268,6 +269,12 @@
       }
     }
     return null;
+  }
+
+  // YouTube can reuse this placeholder across unrelated playlist entries.
+  function getSetVideoId(row) {
+    const id = row && (row.setVideoId || row.playlistSetVideoId);
+    return id && id !== 'to_be_updated_by_client' ? id : '';
   }
 
   /**
@@ -316,7 +323,7 @@
       const vr = entry.playlistVideoRenderer || entry.playlistPanelVideoRenderer;
       if (vr) {
         const videoId = vr.videoId || '';
-        const setVideoId = vr.setVideoId || vr.playlistSetVideoId || '';
+        const setVideoId = getSetVideoId(vr);
         if (setVideoId || videoId) {
           items.push({
             videoId,
@@ -387,10 +394,11 @@
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (!item) continue;
-      if (item.setVideoId && item.setVideoId !== 'to_be_updated_by_client') {
+      const setVideoId = getSetVideoId(item);
+      if (setVideoId) {
         const act = {
           action: 'ACTION_REMOVE_VIDEO',
-          setVideoId: item.setVideoId,
+          setVideoId,
         };
         if (item.videoId) act.removedVideoId = item.videoId;
         actions.push(act);
@@ -438,8 +446,7 @@
     if (data && data.canReorder === true && Array.isArray(data.contents)) {
       for (let i = 0; i < data.contents.length; i++) {
         const vr = data.contents[i] && data.contents[i].playlistPanelVideoRenderer;
-        const sid = vr && (vr.playlistSetVideoId || vr.setVideoId);
-        if (sid && sid !== 'to_be_updated_by_client') return true;
+        if (getSetVideoId(vr)) return true;
       }
     }
 
@@ -1103,8 +1110,7 @@
      * Fallback collector reading playlist items directly from Polymer data & DOM.
      */
     function collectItemsFromDom(scope, mode) {
-      const items = [];
-      const seen = new Set();
+      const items = new Map();
 
       if (mode === 'watch' && scope && scope.data && Array.isArray(scope.data.contents)) {
         const list = scope.data.contents;
@@ -1112,11 +1118,10 @@
           const vr = list[i] && list[i].playlistPanelVideoRenderer;
           if (!vr) continue;
           const videoId = vr.videoId || '';
-          const setVideoId = vr.playlistSetVideoId || vr.setVideoId || '';
+          const setVideoId = getSetVideoId(vr);
           const key = setVideoId || videoId;
-          if (!key || seen.has(key)) continue;
-          seen.add(key);
-          items.push({
+          if (!key || items.has(key)) continue;
+          items.set(key, {
             videoId,
             setVideoId,
             percentWatched: getPercentWatchedFromData(vr),
@@ -1138,28 +1143,21 @@
             const link = el.querySelector('a[href]');
             videoId = (link && extractVideoIdFromHref(link.getAttribute('href'))) || '';
           }
-          const setVideoId =
-            (data && (data.playlistSetVideoId || data.setVideoId)) || '';
+          const setVideoId = getSetVideoId(data);
           const pct = getPercentWatchedFromElement(el);
           const key = setVideoId || videoId;
           if (!key) continue;
 
-          if (seen.has(key)) {
-            // Merge higher DOM progress percentage if Polymer data lacked it
-            for (let j = 0; j < items.length; j++) {
-              if ((items[j].setVideoId || items[j].videoId) === key) {
-                if (pct > items[j].percentWatched) items[j].percentWatched = pct;
-                break;
-              }
-            }
+          const existing = items.get(key);
+          if (existing) {
+            if (pct > existing.percentWatched) existing.percentWatched = pct;
           } else {
-            seen.add(key);
-            items.push({ videoId, setVideoId, percentWatched: pct });
+            items.set(key, { videoId, setVideoId, percentWatched: pct });
           }
         }
       }
 
-      return items;
+      return Array.from(items.values());
     }
 
     /**
@@ -1265,7 +1263,7 @@
       for (let i = 0; i < els.length; i++) {
         const el = els[i];
         const data = el.data;
-        const sid = data && (data.playlistSetVideoId || data.setVideoId);
+        const sid = getSetVideoId(data);
         let vid = (data && data.videoId) || '';
         if (!vid) {
           const link = el.querySelector('a[href]');
@@ -1339,38 +1337,28 @@
           auth = null;
         }
 
-        let items = await fetchAllPlaylistItems(playlistId, auth);
-        if (!items || items.length === 0) {
-          const domItems = collectItemsFromDom(scope, pageMode);
-          if (domItems.length > 0) items = domItems;
-        }
-        items = items || [];
+        const fetched = await fetchAllPlaylistItems(playlistId, auth);
+        const items = fetched && fetched.length ? fetched : collectItemsFromDom(scope, pageMode);
 
         let targets = items;
         if (mode === 'watched') {
           const completedLiveVid =
             pageMode === 'watch' ? getActiveCompletedVideoId() : null;
           // Also merge DOM progress bars in case backend progress lags
-          const domItems = collectItemsFromDom(scope, pageMode);
-          const domPctByKey = new Map();
-          for (let i = 0; i < domItems.length; i++) {
-            const d = domItems[i];
-            if (d.percentWatched > 0) {
-              if (d.setVideoId) domPctByKey.set(d.setVideoId, d.percentWatched);
-              if (d.videoId) domPctByKey.set(d.videoId, d.percentWatched);
+          const watched = new Set();
+          if (items === fetched) {
+            for (const row of collectItemsFromDom(scope, pageMode)) {
+              if (row.percentWatched < WATCHED_THRESHOLD) continue;
+              if (row.setVideoId) watched.add(row.setVideoId);
+              if (row.videoId) watched.add(row.videoId);
             }
           }
 
-          targets = items.filter((item) => {
-            let pct = item.percentWatched || 0;
-            const domPct =
-              (item.setVideoId && domPctByKey.get(item.setVideoId)) ||
-              (item.videoId && domPctByKey.get(item.videoId)) ||
-              0;
-            if (domPct > pct) pct = domPct;
-            if (completedLiveVid && item.videoId === completedLiveVid) pct = 100;
-            return pct >= WATCHED_THRESHOLD;
-          });
+          targets = items.filter((item) =>
+            item.percentWatched >= WATCHED_THRESHOLD ||
+            watched.has(item.setVideoId) || watched.has(item.videoId) ||
+            item.videoId === completedLiveVid
+          );
         }
 
         if (targets.length === 0) {

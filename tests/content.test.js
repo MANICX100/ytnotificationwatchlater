@@ -879,6 +879,16 @@ describe('Payloads, browse parsing & watched detection', () => {
     overlay.appendChild(bar);
     row.appendChild(overlay);
     expect(getPercentWatchedFromElement(row)).toBe(100);
+    row.data = {
+      thumbnailOverlays: [
+        { thumbnailOverlayResumePlaybackRenderer: { percentDurationWatched: 25 } },
+      ],
+    };
+    expect(getPercentWatchedFromElement(row)).toBe(100);
+    bar.style.width = '100px';
+    expect(getPercentWatchedFromElement(row)).toBe(25);
+    bar.style.width = '10%';
+    expect(getPercentWatchedFromElement(row)).toBe(25);
   });
 });
 
@@ -1009,6 +1019,34 @@ describe('Lazy observer lifecycle & Notification Watch Later interaction', () =>
 });
 
 describe('Playlist Clear Watched & Clear All controls (Watch Later & Owned Playlists)', () => {
+  test('keeps videos with the same temporary playlist ID separate during DOM fallback', async () => {
+    const env = createMockEnv('https://www.youtube.com/watch?v=VidPlaying3&list=WL');
+    const setVideoId = 'to_be_updated_by_client';
+    const { panel, itemsBox } = env.createWatchPanel('WL', true, [
+      { videoId: 'VidUnwatch2', setVideoId, percentWatched: 20 },
+      { videoId: 'VidWatched1', setVideoId, percentWatched: 100 },
+      { videoId: 'VidPageTwo3', setVideoId, percentWatched: 95 },
+    ]);
+    env.app.appendChild(panel);
+    const removed = [];
+    env.app.addEventListener('yt-action', (ev) => {
+      for (const action of ev.detail.args[1].playlistEditEndpoint.actions) {
+        removed.push(action.removedVideoId);
+      }
+    });
+    const ctrl = initExtension(env.doc, env.win);
+    env.flushRaf();
+    const btn = ctrl.getPlaylistBar().querySelector('.yt-nwl-pl-btn');
+    btn.dispatchEvent(new env.MockEvent('click', { bubbles: true }));
+    btn.dispatchEvent(new env.MockEvent('click', { bubbles: true }));
+    await Bun.sleep(0);
+    ctrl.destroy();
+    expect(removed).toEqual(['VidWatched1', 'VidPageTwo3']);
+    const rows = itemsBox.querySelectorAll('ytd-playlist-panel-video-renderer');
+    expect(rows.length).toBe(1);
+    expect(rows[0].data.videoId).toBe('VidUnwatch2');
+  });
+
   test('mounts on /watch?list=WL with 0 MutationObservers, clears watched-only then clears all via InnerTube + prunes DOM', async () => {
     const env = createMockEnv('https://www.youtube.com/watch?v=VidPlaying3&list=WL');
     env.doc.cookie = 'SAPISID=test_sapisid_value; __Secure-3PAPISID=test_3p';
@@ -1029,15 +1067,23 @@ describe('Playlist Clear Watched & Clear All controls (Watch Later & Owned Playl
     env.app.appendChild(videoEl);
 
     const { panel, actions, endActions, itemsBox } = env.createWatchPanel('WL', true, [
-      { videoId: 'VidWatched1', setVideoId: 'SET_1', percentWatched: 100 },
+      { videoId: 'VidWatched1', setVideoId: 'SET_1', percentWatched: 30 },
       { videoId: 'VidUnwatch2', setVideoId: 'SET_2', percentWatched: 25 },
       { videoId: 'VidPlaying3', setVideoId: 'SET_3', percentWatched: 0 },
     ]);
+    // Playback advanced since both the panel data and the browse response.
+    const rows = itemsBox.querySelectorAll('ytd-playlist-panel-video-renderer');
+    for (const [index, width] of ['90%', '89.9%'].entries()) {
+      const progress = env.doc.createElement('div');
+      progress.className = 'ytThumbnailOverlayProgressBarHostWatchedProgressBarSegmentModern';
+      progress.style.width = width;
+      rows[index].appendChild(progress);
+    }
     env.app.appendChild(panel);
 
     const fetchCalls = [];
     let currentServerItems = [
-      { videoId: 'VidWatched1', setVideoId: 'SET_1', percentWatched: 100 },
+      { videoId: 'VidWatched1', setVideoId: 'SET_1', percentWatched: 20 },
       { videoId: 'VidUnwatch2', setVideoId: 'SET_2', percentWatched: 25 },
       { videoId: 'VidPlaying3', setVideoId: 'SET_3', percentWatched: 0 },
     ];
@@ -1121,7 +1167,7 @@ describe('Playlist Clear Watched & Clear All controls (Watch Later & Owned Playl
     expect(watchedBtn.dataset.confirm).toBe('1');
     expect(fetchCalls.length).toBe(0);
 
-    // Second click executes Clear Watched (removes VidWatched1 [100%] + VidPlaying3 [live 95%], keeps VidUnwatch2 [25%])
+    // Clear the visible 90% row and live 95% video, keeping the 89.9% row.
     watchedBtn.dispatchEvent(new env.MockEvent('click', { bubbles: true }));
     await new Promise((r) => setTimeout(r, 20));
 
